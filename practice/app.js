@@ -6,12 +6,172 @@ const icon=(k,z=19)=>`<svg class="ic" width="${z}" height="${z}" viewBox="0 0 24
 const logo=`<svg width="36" height="36" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" fill="#07665a" rx="16"/><circle cx="38" cy="18" r="7" fill="#f8b662"/><path d="M10 23Q23 25 30 33V49Q22 42 10 41Z" fill="#fff"/><path d="M34 33Q40 26 54 23V41Q42 42 34 49Z" fill="#93ddbc"/></svg>`;
 const escape=s=>String(s).replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x])),fmt=n=>n.toLocaleString('en-US'),ids=xs=>xs.map(x=>x.id),by=new Map(bank.map(x=>[x.id,x])),chaps=chapters.map((_,i)=>bank.filter(x=>x.ch===i)), alpha='ABCDEFG',labels=['单选题','多选题','判断题','背诵卡'],nums='导论 一 二 三 四 五 六 七 八 九 十 十一 十二 十三 十四 十五 十六 十七'.split(' '),chapter=i=>i?'第'+nums[i]+'章':'导论',groups=['全部','导论与总论','发展','安全','党的建设'],cat=i=>i<=5?1:i<=12?2:i<=16?3:4;
 const sources={A:'重点题库 Ⅰ',B:'重点题库 Ⅱ',C:'重点题库 Ⅲ',W:'章节题库',K:'知识点题库',D:'旧版参考',P:'课件自测',X:'简答与论述'},key='xisi.practice.v2';
-let mem=false;
-function read(k,d){try{return JSON.parse(localStorage.getItem(key+k))??d}catch{mem=true;return d}}
-function write(k,x){try{localStorage.setItem(key+k,JSON.stringify(x))}catch{mem=true;toast('设备未允许本地储存，本次记录仅在当前页面保留。')}}
-const stat=read('.record',{}), fav=read('.mark',{}), dark=read('.dark',false);
-let run=read('.run',null),view='home',filter=0,rank=0,back='home',setPage=0,sheetName='',timer;
-if(!run?.ids?.length||run.ids.some(id=>!by.has(id)))run=null;
+const API='https://xisi-review-sync.excellentapron17.chatgpt.site/v1';
+let mem=false,view='home',filter=0,rank=0,back='home',setPage=0,sheetName='',timer;
+const localRead=(k,d)=>{try{return JSON.parse(localStorage.getItem(key+k))??d}catch{mem=true;return d}};
+function localSave(k,x){
+ try{if(x===null)localStorage.removeItem(key+k);else localStorage.setItem(key+k,JSON.stringify(x))}
+ catch{mem=true;if(document.readyState!=='loading')toast('浏览器未允许储存。关闭页面前请确认已同步。')}
+}
+const dark=localRead('.dark',false),clone=x=>JSON.parse(JSON.stringify(x)),eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const uid=()=>Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,'0')).join('');
+const guest=()=>({stat:localRead('.record',{}),fav:localRead('.mark',{}),run:localRead('.run',null),choices:localRead('.choices',null)});
+let user=localRead('.account',null),flight=null,delay,cloud='',lastPull=0;
+const blank=()=>({stat:{},fav:{},run:null,choices:null});
+function clean(v){
+ const x=blank();if(!v||typeof v!=='object')return x;
+ for(const [id,r] of Object.entries(v.stat||{}))if(by.has(id)&&r&&Number.isFinite(r.n)&&Number.isFinite(r.at))
+   {
+    const xq=by.get(id),a=typeof r.a==='string'&&/^(?:[A-E]{1,5}|[YN])$/.test(r.a)?r.a:undefined;
+    const ok=a===undefined?!!r.ok:xq.t===3?a==='Y':a===xq.a;
+    x.stat[id]={ok:+ok,a,n:Math.max(1,r.n),w:!ok,at:r.at}
+   }
+ for(const [id,r] of Object.entries(v.fav||{}))if(by.has(id)&&Number.isFinite(r)&&r>0)x.fav[id]=r;
+ const z=v.run;
+ if(z&&Array.isArray(z.ids)&&z.ids.length&&z.ids.length<=bank.length&&z.ids.every(id=>by.has(id))&&typeof z.name==='string'){
+  const ids=new Set(z.ids);
+  const r=x.run={uid:typeof z.uid==='string'?z.uid.slice(0,36):uid(),name:z.name.slice(0,80),ids:[...ids],pos:Number.isInteger(z.pos)&&z.pos>=0&&z.pos<ids.size?z.pos:0,answers:{},pick:{},finished:!!z.finished,reveal:{},back:['home','stars','wrong'].includes(z.back)?z.back:'home'};
+  for(const id of ids){
+    const q=by.get(id),answer=z.answers?.[id]?.a,c=z.pick?.[id];
+    if(typeof answer==='string'&&(q.t===3?/^[YN]$/:/^[A-E]{1,5}$/).test(answer))r.answers[id]={a:answer,ok:q.t===3?answer==='Y':answer===q.a};
+    else if(q.t===1&&typeof c==='string'&&/^[A-E]{0,5}$/.test(c))r.pick[id]=c;
+    if(z.reveal?.[id])r.reveal[id]=true;
+    if(q.old&&q.t!==3&&x.stat[id]&&!x.stat[id].a&&r.answers[id]){
+      const {a,ok}=r.answers[id];Object.assign(x.stat[id],{a,ok:+ok,w:!ok})
+    }
+  }
+ }
+ const c=v.choices;
+ if(c&&Array.isArray(c.c)&&Array.isArray(c.t)&&Number.isInteger(c.count))x.choices={c:c.c.filter(n=>Number.isInteger(n)&&n>=0&&n<chapters.length),t:c.t.filter(n=>[0,1,2,3].includes(n)),count:Math.min(bank.length,Math.max(1,c.count)),unique:!!c.unique,fresh:!!c.fresh,order:c.order==='seq'?'seq':'rand',source:['ABCW','ABC',...Object.keys(sources)].includes(c.source)?c.source:''};
+ return x
+}
+if(!user?.token||!user.doc||!user.base)user=null;
+else if(user.until*1000<=Date.now())user.expired=true;
+let {stat,fav,run,choices}=clean(user?user.doc:guest());
+const snapshot=()=>({stat,fav,run,choices});
+function setDoc(d){stat=d.stat;fav=d.fav;run=d.run;choices=d.choices}
+function cacheDoc(){
+ if(!user)return;user.doc=snapshot();localSave('.account',user)
+}
+function write(k,x){
+ if(k==='.choices')choices=x;
+ if(!user||k==='.dark')return localSave(k,x);
+ user.dirty=true;cacheDoc();syncSoon()
+}
+function combine(base,here,there){
+ function map(b,a,r,cross){
+   let v={...r};
+   for(const k of new Set([...Object.keys(b),...Object.keys(a)])){
+     if(eq(b[k],a[k]))continue;
+     if(a[k]===undefined)delete v[k];
+     else v[k]=cross&&r[k]&&!eq(b[k],r[k])?cross(b[k],a[k],r[k]):a[k]
+   }
+   return v
+ }
+ const stat=map(base.stat,here.stat,there.stat,(b,a,r)=>({...((r.at>a.at)?r:a),n:Math.max(r.n,a.n,r.n+a.n-(b?.n||0))}));
+ const fav=map(base.fav,here.fav,there.fav);
+ const choices=eq(base.choices,here.choices)?there.choices:here.choices;
+ const l=here.run,h=there.run,b=base.run;
+ let run=eq(b,l)?h:l;
+ if(l&&h&&l.uid===h.uid&&b?.uid===l.uid){
+   const answers=map(b.answers,l.answers,h.answers,(_,a,r)=>a);
+   for(const id in l.answers)if(h.answers[id]&&here.stat[id]?.at<there.stat[id]?.at)answers[id]=h.answers[id];
+   const pick=map(b.pick,l.pick,h.pick);
+   for(const k in answers)delete pick[k];
+   run={...l,pos:l.pos===b.pos?h.pos:l.pos,answers,pick,reveal:{...h.reveal,...l.reveal},finished:h.finished||l.finished}
+ }
+ return {stat,fav,run,choices}
+}
+function syncLabel(){
+ if(!user)return '游客 · 进度仅存本机';
+ if(user.expired)return '请重新登录';
+ if(!navigator.onLine)return mem?'离线 · 仅在本页保存':'离线 · 本机已保存';
+ if(cloud)return cloud;
+ if(user.dirty)return '等待同步';
+ if(flight)return '同步中';
+ return lastPull?'已同步':'正在连接'
+}
+function paintStatus(){
+ for(const e of $$('[data-status]'))e.textContent=syncLabel();
+ for(const e of $$('.userBtn')){e.classList.toggle('wait',!!user&&(user.dirty||user.expired||!!cloud||!navigator.onLine));e.title=(user?user.username+' · ':'')+syncLabel()}
+}
+function syncSoon(ms=320){clearTimeout(delay);paintStatus();if(user&&!user.expired)delay=setTimeout(()=>synchronize(),ms)}
+function refreshView(){
+ if(sheet.open)return;
+ if(!run&&(view==='quiz'||view==='summary'))go('home',false);
+ else if(view==='home')home();
+ else if(view==='quiz')quiz();
+ else if(view==='summary')summary();
+ else if(!$('#listquery')?.matches(':focus'))showList()
+}
+const errMsgs={invalid:'请检查用户名和密码的格式。',unavailable:'暂时连不上同步服务，请稍后重试。',expired:'登录已过期，请重新登录。',login:'用户名或密码不正确。',limit:'操作太频繁，请稍后再试。',taken:'用户名已被使用，请换一个或直接登录。',large:'当前进度数据过大，请联系维护者。'};
+async function call(cmd,payload={},leaving=false){
+ const ctl=new AbortController(),id=setTimeout(()=>ctl.abort(),18000);
+ try{
+  const body=JSON.stringify({cmd,...payload});
+  const r=await fetch(API,{method:'POST',credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',headers:{'Content-Type':'text/plain;charset=UTF-8'},body,signal:ctl.signal,keepalive:leaving&&body.length<44000});
+  const x=await r.json();
+  if(!r.ok||x.error)throw Object.assign(new Error(errMsgs[x.error]||errMsgs.unavailable),{code:x.error||'unavailable'});
+  return x
+ }catch(e){
+  if(e.code&&typeof e.code==='string')throw e;
+  throw new Error(navigator.onLine?'无法连接同步服务，请检查网络或使用浏览器打开网页版。':'当前离线，请联网后再试。')
+ }finally{clearTimeout(id)}
+}
+function synchronize(leaving=false){
+ const u=user;
+ if(!u||u.expired||!navigator.onLine){paintStatus();return Promise.resolve(false)}
+ if(flight)return flight;
+ clearTimeout(delay);cloud='';
+ const task=async()=>{
+  for(let attempt=0;attempt<5&&user===u;attempt++){
+   const dirty=u.dirty,sent=dirty?clone(snapshot()):null;
+   const x=await call(dirty?'sync':'state',{token:u.token,rev:u.rev,...(dirty?{state:sent}:{})},leaving);
+   if(user!==u)return false;
+   lastPull=Date.now();
+   if(x.state){
+    const remote=clean(x.state);
+    let merged=u.dirty?combine(u.base,snapshot(),remote):clone(remote);
+    // Do not switch the exercise being read while another device changes its active set.
+    if(view==='quiz'&&run&&(!merged.run||merged.run.uid!==run.uid)&&!u.dirty){
+      cloud='其他设备有新进度';return false
+    }
+    if(view==='quiz'&&run&&merged.run?.uid===run.uid&&!dirty)merged.run.pos=run.pos;
+    u.rev=x.rev;u.base=clone(remote);u.dirty=u.dirty&&!eq(merged,remote);
+    setDoc(merged);cacheDoc();refreshView()
+   }else if(dirty){
+    u.rev=x.rev;u.base=sent;u.dirty=!eq(snapshot(),sent);cacheDoc()
+   }
+   if(!u.dirty)return true;
+  }
+  return false
+ };
+ const job=task().catch(e=>{
+  if(user===u){
+    if(e.code==='expired'){u.expired=true;cacheDoc();cloud='请重新登录'}
+    else cloud=u.dirty?'待联网同步':'连接失败，稍后重试'
+  }
+  return false
+ }).finally(()=>{
+  if(flight===job){flight=null;paintStatus();if(user?.dirty&&!user.expired&&navigator.onLine)syncSoon(cloud?17000:700)}
+ });
+ flight=job;paintStatus();return job
+}
+window.addEventListener('online',()=>syncSoon(50));
+window.addEventListener('offline',paintStatus);
+window.addEventListener('focus',()=>{if(user&&Date.now()-lastPull>2500)syncSoon(120)});
+document.addEventListener('visibilitychange',()=>{if(user&&document.hidden&&user.dirty)synchronize(true);else if(user&&!document.hidden)syncSoon(80)});
+window.addEventListener('pagehide',()=>{if(user?.dirty)synchronize(true)});
+setInterval(()=>{if(user&&!document.hidden&&Date.now()-lastPull>16000&&!(view==='quiz'&&!user.dirty&&cloud==='其他设备有新进度'))synchronize()},20000);
+window.addEventListener('storage',e=>{
+ if(e.key!==key+'.account')return;
+ const next=localRead('.account',null);
+ if(next?.token!==user?.token){user=next;cloud='';lastPull=0;setDoc(clean(user?.doc||guest()));go('home');toast('已切换到本浏览器当前账号');if(user)syncSoon(10);return}
+ if(!user||!next||next.rev<user.rev||!next.doc)return;
+ if(user.dirty){syncSoon(10);return}
+ user=next;setDoc(clean(user.doc));refreshView();paintStatus()
+});
+
 document.documentElement.dataset.theme=dark?'dark':'light';
 const getMistakes=()=>bank.filter(x=>stat[x.id]?.w),getStars=()=>bank.filter(x=>fav[x.id]),done=x=>!!stat[x.id],hit=x=>stat[x.id]?.ok===1;
 const action=(task,content,cls='',args='',attr='')=>`<button type="button" class="${cls}" data-do="${task}" data-v="${args}" ${attr}>${content}</button>`;
@@ -20,11 +180,114 @@ const toast=s=>{clearTimeout(timer);let t=$('#toast');t.textContent=s;t.classLis
 const navs=[['home','book','章节练习'],['wrong','wrong','错题本'],['stars','mark','我的收藏']];
 function header(){
  const ns=navs.map(([k,i,l])=>action('nav',icon(i)+l,view===k?'current':'',k,view===k?'aria-current="page"':'')).join('');
- head.innerHTML=`<div class="bound bar">${action('nav',logo+'习思练习册','brand','home')}<nav aria-label="主导航">${ns}</nav><div class="tools">${action('search',icon('search')+'<span>搜索题目</span>','find','','aria-label="搜索题目"')}${icbutton('theme',document.documentElement.dataset.theme==='dark'?'sun':'moon','切换明暗主题')}${icbutton('about','info','题库说明')}</div></div>`;
+ head.innerHTML=`<div class="bound bar">${action('nav',logo+'习思练习册','brand','home')}<nav aria-label="主导航">${ns}</nav><div class="tools">${action('search',icon('search')+'<span>搜索题目</span>','find','','aria-label="搜索题目"')}${icbutton('theme',document.documentElement.dataset.theme==='dark'?'sun':'moon','切换明暗主题')}${icbutton('about','info','题库说明')}${accountButton()}</div></div>`;
  $('#mobile').innerHTML=ns;
  document.body.classList.toggle('solving',view==='quiz');
  document.title='习思练习册 · '+(navs.find(a=>a[0]===view)?.[2]||run?.name||'组卷');
 }
+function accountButton(){
+ const face='<svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="8" r="4"/><path stroke-linecap="round" d="M4 21a8 7 0 0116 0"/></svg>';
+ return action('account',face+'<span>'+escape(user?.username||'登录')+'</span>'+(user?'<i></i>':''),'userBtn'+(user&&(user.expired||user.dirty||cloud||!navigator.onLine)?' wait':''),'','aria-label="'+(user?'账号与同步':'登录或注册')+'" title="'+escape(syncLabel())+'"')
+}
+async function derive(name,password){
+ if(!crypto.subtle)throw new Error('此浏览器不支持安全登录，请在系统浏览器打开网页版。');
+ const encode=v=>new TextEncoder().encode(v);
+ const k=await crypto.subtle.importKey('raw',encode(password),'PBKDF2',false,['deriveBits']);
+ const b=await crypto.subtle.deriveBits({name:'PBKDF2',iterations:600000,hash:'SHA-256',salt:encode('xisi.v1.'+name.trim().normalize('NFKC').toLowerCase())},k,256);
+ return [...new Uint8Array(b)].map(n=>n.toString(16).padStart(2,'0')).join('')
+}
+const onlineLink='<a href="https://rubisco-bot.github.io/xisi-study/practice/" target="_blank" rel="noopener noreferrer" class="link">打开网页版 ↗</a>';
+const localHint=location.protocol==='file:'?'<p class="subhelp">若手机预览限制联网，请用浏览器打开。'+onlineLink+'</p>':'';
+function account(){
+ if(!user)return loginForm();
+ const name=escape(user.username);
+ openSheet('账号与同步',`<section class="who"><strong>${name}</strong><span data-status>${syncLabel()}</span></section>
+ <p class="subhelp">登录同一账号后，答题记录、错题、收藏、组卷设置和最近一组练习会自动同步。换设备前请确认显示“已同步”。</p>
+ <section class="syncStats"><div><b>${Object.keys(stat).length}</b>已练</div><div><b>${getMistakes().length}</b>错题</div><div><b>${getStars().length}</b>收藏</div></section>
+ <div class="syncactions">${user.expired?action('reauth','重新登录','button main'):action('refreshSync','立即同步','button main')}${!user.expired?action('password','修改密码','button flat'):''}${action('logout','退出登录','button flat')}</div>
+ <div id="authError" role="status"></div>${localHint}
+ <p class="subhelp">本机游客数据独立保留。公共设备使用完毕后，请退出账号。</p>${user.expired?'':action('deleteUser','删除账号与云端记录','removeUser')}`,'account')
+}
+function loginForm(mode='signin'){
+ const change=mode==='password',remove=mode==='delete',signup=mode==='signup',regular=signup||mode==='signin',locked=!!user;
+ const g=guest(),hasGuest=Object.keys(g.stat||{}).length||Object.keys(g.fav||{}).length||g.run;
+ const password=(key,title,auto)=>`<label>${title}<input id="${key}" name="${key}" type="password" placeholder="8 至 128 位" minlength="8" maxlength="128" autocomplete="${auto}" required></label>`;
+ const title=change?'修改密码':remove?'删除账号':locked?'重新登录':signup?'注册账号':'登录练习册';
+ openSheet(title,`<form id="loginForm" data-mode="${mode}" class="authform" method="dialog">
+ <p class="subhelp">${remove?'确认后将永久删除这个账号、跨设备练习记录和收藏。本机游客数据会保留。':change?'修改后，其他设备需要用新密码重新登录。':signup?'只需用户名和密码。请妥善记住密码，暂不支持找回。':'使用同一账号，在手机和电脑上接着练习。'}</p>
+ <label>用户名<input id="username" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="2 至 28 位中文、字母、数字或 . _ -" required maxlength="56" value="${locked?escape(user.username):''}" ${locked?'readonly':''}></label>
+ ${password('password',change?'当前密码':remove?'输入密码以确认删除':'密码',signup?'new-password':'current-password')}
+ ${change?password('newpass','新密码','new-password'):''}${signup||change?password('repeatpass','请再次输入'+(change?'新':'')+'密码','new-password'):''}
+ ${regular&&!locked&&hasGuest?'<label class="merge"><input id="mergeGuest" type="checkbox"><span>合并本机游客进度（已练 '+Object.keys(g.stat).length+' 题）<small>同题保留较新结果，收藏合并，优先续练账号中的练习。</small></span></label>':''}
+ ${remove?'<label class="merge"><input type="checkbox" required><span>确认永久删除，无法撤销</span></label>':''}
+ <div id="authError" role="alert"></div>
+ <button type="submit" class="button main${remove?' danger':''}">${signup?'注册并登录':change?'保存新密码':remove?'确认永久删除':'登录'}</button>
+ ${regular&&!locked?action(signup?'signin':'signup',signup?'已有账号，返回登录':'还没有账号？注册新账号','link'):action('account','返回账号','link')}
+ </form>${localHint}`,'auth');
+ const form=$('#loginForm');form.addEventListener('submit',authSubmit);
+ if(matchMedia('(pointer:fine)').matches)(locked?$('#password'):$('#username')).focus()
+}
+let accountBusy=false;
+function authMsg(s){const el=$('#authError');if(el)el.textContent=s;else if(s)toast(s)}
+function leaveAccount(){
+ clearTimeout(delay);user=null;cloud='';lastPull=0;localSave('.account',null);setDoc(clean(guest()));go('home')
+}
+async function authSubmit(e){
+ e.preventDefault();if(accountBusy)return;
+ const f=e.currentTarget,mode=f.dataset.mode,btn=f.querySelector('button[type=submit]'),prev=btn.textContent;
+ const username=$('#username').value.trim().normalize('NFKC'),pwd=$('#password').value,newpass=$('#newpass')?.value,confirm=$('#repeatpass')?.value,merge=$('#mergeGuest')?.checked;
+ if(!/^[\p{L}\p{N}._-]{2,28}$/u.test(username))return authMsg('用户名须为 2 至 28 位，可使用中文、字母、数字、点、下划线和短横线。');
+ if(pwd.length<8||pwd.length>128||newpass!==undefined&&newpass.length<8)return authMsg('密码须为 8 至 128 位。');
+ if(confirm!==undefined&&confirm!==(newpass??pwd))return authMsg('两次输入的密码不一致。');
+ const current=user;accountBusy=true;authMsg('');btn.disabled=true;btn.textContent='正在处理…';
+ try{
+  const proof=await derive(username,pwd),payload={username,proof};
+  if(current)payload.token=current.token;
+  if(mode==='password'){
+   if(current.dirty&&!await synchronize())throw new Error('还有未同步的练习，请先联网同步。');
+   payload.next=await derive(username,newpass)
+  }
+  if(!sheet.open||!f.isConnected||user!==current)return;
+  const x=await call(mode,payload);
+  if(user!==current)return;
+  if(mode==='delete'){leaveAccount();toast('已删除账号和云端记录');return}
+  if(!x.token||typeof x.username!=='string'||!x.state)throw new Error(errMsgs.unavailable);
+  const base=clean(x.state);let d=clone(base);
+  if(current&&current.dirty)d=combine(current.base,snapshot(),base);
+  if(merge){
+   const g=clean(guest());
+   for(const [k,v] of Object.entries(g.stat))if(!d.stat[k]||d.stat[k].at<v.at)d.stat[k]=v;
+   d.fav={...g.fav,...d.fav};
+   if(!d.run||d.run.finished&&g.run&&!g.run.finished)d.run=g.run;
+   if(!d.choices)d.choices=g.choices
+  }
+  user={username:x.username,token:x.token,until:x.until,rev:x.rev,base,dirty:!eq(base,d)};
+  cloud='';lastPull=Date.now();setDoc(d);cacheDoc();go('home');
+  toast(mode==='password'?'密码已更新':mode==='signup'?'注册成功，已登录':'已登录 '+user.username);
+  if(user.dirty)syncSoon(25)
+ }catch(error){authMsg(error.message)}
+ finally{accountBusy=false;btn.disabled=false;btn.textContent=prev}
+}
+async function accountTask(name,btn){
+ if(accountBusy)return;
+ if(name==='account')return account();
+ if(['signup','signin','password','deleteUser','reauth'].includes(name))return loginForm(name==='deleteUser'?'delete':name==='reauth'?'signin':name);
+ if(!user)return;
+ const old=user;accountBusy=true;btn.disabled=true;authMsg('');
+ try{
+  if(name==='refreshSync'){
+   const success=await synchronize();
+   if(!success){authMsg(syncLabel()+'，请检查网络或重新登录。');return}
+   if(sheet.open&&sheetName==='account'){account();authMsg('已取得最新进度。')}
+  }else if(name==='logout'){
+   if(user.dirty&&!await synchronize())return authMsg('有记录尚未同步，请先联网或重新登录，避免丢失进度。');
+   if(!old.expired)try{await call('logout',{token:old.token})}catch(e){if(e.code!=='expired')return authMsg('无法联系服务器，请联网后再次退出。')}
+   if(old===user){leaveAccount();toast('已退出登录，当前为本机游客进度')}
+  }
+ }finally{accountBusy=false;btn.disabled=false}
+}
+sheet.addEventListener('close',()=>{if(sheetName==='account'||sheetName==='auth'){refreshView();if(!sheet.open)sheet.innerHTML=''}});
+
 function landscape(){
  const bird=(x,y,s)=>`<path d="M${x} ${y}q${s} -1 ${s*1.4} ${s*.65}q0 -${s} ${s} -${s*1.35}" stroke="#164F4A" stroke-linecap="round" fill="none" stroke-width="1.75"/>`;
  const fir=(x,y,h,c)=>`<path transform="translate(${x} ${y}) scale(${h/45})" d="M0 1v-12m0-34-6 17 3-1-7 12 5-2-8 14H12L5-19l4 2-7-12 4 1Z" fill="${c}" stroke="${c}" stroke-width=".8"/>`;
@@ -49,14 +312,14 @@ function ring(n,cap='正确率'){
 function home(){
  const count=bank.filter(done).length,correct=bank.filter(hit).length,percent=Math.round(count*100/bank.length),progress=run&&!run.finished;
  stage.innerHTML=`<div class="dashboard">
- <section class="hero">${landscape()}<div class="hero-text"><div class="eyebrow"><i></i> 专项练习 &nbsp; / &nbsp; 导论与十七章</div><h1>习思概论</h1><p>共 ${fmt(bank.length)} 道练习，按你的节奏复习。</p><div class="actions">${action('random',icon('shuffle')+'随机刷题','button yellow')}${action('setup',icon('tune')+'自定义组卷','button glass')}</div></div></section>
+ <section class="hero">${landscape()}<div class="hero-text"><div class="eyebrow"><i></i> 专项练习 &nbsp; / &nbsp; 导论与十七章</div><h1>习思概论</h1><p>共 ${fmt(bank.length)} 道练习，逐项解析考点。</p><div class="actions">${action('random',icon('shuffle')+'随机刷题','button yellow')}${action('setup',icon('tune')+'自定义组卷','button glass')}</div></div></section>
  <section class="stats panel"><div class="line"><h2>学习进度</h2>${icon('chart',20)}</div><div class="fig">${ring(count?Math.round(correct*100/count):null)}<div><span>累计已练</span><strong>${fmt(count)} <small>/ ${fmt(bank.length)}</small></strong><div class="track"><i style="width:${percent}%"></i></div><span>完成 ${percent}%</span></div></div><div class="statlinks">${action('nav',icon('wrong',17)+'错题 <b>'+getMistakes().length+'</b>'+icon('right',15),'','wrong')}${action('nav',icon('mark',17)+'收藏 <b>'+getStars().length+'</b>'+icon('right',15),'','stars')}</div></section>
  </div>
  ${mem?'<p class="notice">浏览器未允许储存数据。关闭当前页面后，进度可能丢失。</p>':''}
  ${progress?`<div class="resume"><span>${icon('play',18)}<span>${escape(run.name)}　<small>已答 ${Object.keys(run.answers).length} / ${run.ids.length}</small></span></span>${action('resume','继续练习'+icon('next',16),'link')}</div>`:''}
  <div class="chapTitle"><h2>章节练习 <small id="chCnt"></small></h2><div class="filter" id="filters"></div></div>
  <div id="chapters" class="chapters"></div>
- <footer>进度仅保存在当前浏览器　·　${action('about','题库说明','link')}</footer>`;chapterCards()
+ <footer>${exportLink()+"　·　"}<button class="statusLink" data-do="account" data-status>${syncLabel()}</button>　·　${action('about','题库说明','link')}</footer>`;chapterCards()
 }
 function chapterCards(){
  $('#filters').innerHTML=groups.map((g,i)=>action('filter',g,i===filter?'active':'',i,`aria-pressed="${i===filter}"`)).join('');
@@ -68,12 +331,15 @@ function chapterCards(){
  <h3>${title}</h3><div class="cardprogress"><div class="track"><i style="width:${100*seen/n}%"></i></div><span>${seen===n?'已完成':seen+' / '+n}</span></div>`,'ch panel g'+cat(i),i)
  }).join('')
 }
+function exportLink(){
+ return location.protocol==='file:'?onlineLink:'<a class="link" href="./xisi.html" download="习思刷题.html">下载单文件 HTML ↓</a>'
+}
 function about(){
- openSheet('题库说明',`<div class="bodycopy"><h3>每一道练习来自哪里</h3><p>依据往届资料按 2023 年版教材重分到导论和十七章。保留各份资料中的重复题，合计 ${fmt(bank.length)} 条练习记录。其中 2,970 道来自成套客观题，其余包括知识点对照、课件和简答卡。</p>
+ openSheet('题库说明',`<div class="bodycopy"><div class="exportbox">${exportLink()}</div><h3>每一道练习来自哪里</h3><p>依据往届资料按 2023 年版教材重分到导论和十七章。保留各份资料中的重复题，合计 ${fmt(bank.length)} 条练习记录。其中 2,970 道来自成套客观题，其余包括知识点对照、课件和简答卡。</p>
  ${Object.entries(sources).map(([k,n])=>`<div class="srcrow"><b>${k}</b>${n}<span>${bank.filter(x=>x.id.startsWith(k)).length} 题</span></div>`).join('')}
  <h3>练习与计分</h3><p>章节练习保留全部来源记录。随机刷题默认抽取 20 道客观题，跳过相同题目。自定义组卷可设置章、题型、来源和顺序。背诵卡按自评计分，未答不计入正确率。首页显示每道题最近一次作答的结果，重新答对后自动移出错题本。</p>
- <h3>往届口径</h3><p>题干、解析按材料整理，部分旧题涉及当年数据或文件。遇到有时间限定的题目，请按题干时点答题。个别原卷答案经订正，题后附说明。解析供复习参考，未逐题经教师审核。</p>
- <h3>记录保存</h3><p>记录仅存在本机当前浏览器。清除网站数据会移除进度。首次联网载入完成后，可在本浏览器离线练习。</p></div>`,'about')
+ <h3>本次答案订正</h3><p>以下 11 道客观题更新了判题答案。点题号可直接核对原卷问题、逐项解析和订正说明。另有 2 张背诵卡按教材调整了要点。</p><div class="errata">${bank.filter(x=>x.old).map(x=>action("inspect",x.id+(x.t===3?" · 背诵卡":""),"tiny",x.id)).join("")}</div><h3>往届口径</h3><p>题干、解析按材料整理，部分旧题涉及当年数据或文件。遇到有时间限定的题目，请按题干时点答题。个别原卷答案经订正，题后附说明。解析供复习参考，未逐题经教师审核。</p>
+ <h3>记录保存</h3><p>游客进度只保存在当前浏览器。点击右上角登录或注册后，联网即可跨设备同步答题记录、收藏和最近的练习。单文件版支持离线刷题，换设备前请联网确认同步状态。</p></div>`,'about')
 }
 
 function openSheet(title,html,name,foot=''){
@@ -91,7 +357,7 @@ function shuffled(input){
  let a=[...input];for(let i=a.length-1;i>0;i--){const r=Math.floor(Math.random()*(i+1));[a[r],a[i]]=[a[i],a[r]]}return a
 }
 function setup(i=null){
- const chosen=read('.choices',null);
+ const chosen=choices;
  openSheet('自定义组卷',`<div class="setlabel"><b>练习章节 <span id="chosen"></span></b><div>${action('allchap','全选','link')}${action('nonechap','清空','link')}</div></div>
  <div class="checks chchecks">${chapters.map((name,j)=>checked('c',j,(j?String(j).padStart(2,0)+'　':'00　')+name,i!=null?i===j:!chosen||chosen.c.includes(j))).join('')}</div>
  <div class="setlabel"><b>题型</b></div><div class="checks four">${labels.map((t,j)=>checked('t',j,t,!chosen||chosen.t.includes(j))).join('')}</div>
@@ -122,14 +388,19 @@ function startSetup(){
  start(xs.slice(0,choice.count),'自定义练习')
 }
 let pageLimit=35,searching=false,searchList=[],curList=[],listCh='all',listTerm='';
-function matches(xs,s){let v=s.trim().toLowerCase();return !v?xs:xs.filter(x=>[x.id,x.q,...x.o].join(' ').toLowerCase().includes(v))}
+function matches(xs,s){
+ const v=s.trim().toLowerCase();if(!v)return xs;
+ const same=xs.find(x=>x.id.toLowerCase()===v);
+ if(same)return [same];
+ return xs.filter(x=>[x.id,x.q,...x.o,x.fact].join(' ').toLowerCase().includes(v))
+}
 function listHTML(arr,limit=35){
  if(!arr.length)return '<div class="empty">没有匹配的题目</div>';
  return arr.slice(0,limit).map(x=>action('inspect',`<div class="det"><b>${labels[x.t]}</b>${chapter(x.ch)}　·　${x.id}${fav[x.id]?icon('mark',14):''}</div><p>${escape(x.q)}</p>`,'resultrow',x.id)).join('')+(arr.length>limit?action('more','再看 '+Math.min(35,arr.length-limit)+' 道','button small flat'):'')
 }
 function search(){
  pageLimit=35;
- openSheet('搜索题目',`<label class="searchbox">${icon('search')}<input type="search" id="query" placeholder="输入关键词或题号，如 新发展理念" aria-label="搜索题干和选项"></label><div id="results"></div>`,'search');
+ openSheet('搜索题目',`<label class="searchbox">${icon('search')}<input type="search" id="query" placeholder="搜题干、知识点或完整题号" aria-label="搜索题干、选项和知识点"></label><div id="results"></div>`,'search');
  $('#query').focus();showResults()
 }
 function showResults(){
@@ -151,7 +422,7 @@ function star(id){
 }
 function inspect(id){
  const x=by.get(id);
- openSheet(chapter(x.ch)+' · '+labels[x.t],`<div class="preview"><div class="muted">${sources[id[0]]} · ${id}</div><h3>${escape(x.q)}</h3>${x.o.map((o,i)=>'<p>'+alpha[i]+'　'+escape(o)+'</p>').join('')}<details><summary>查看答案与解析</summary>${explain(x,null)}</details></div>`,'inspect',`${action('togPreview',icon('mark')+(fav[id]?'已收藏':'收藏'),'button flat',id)}${action('single','单题练习'+icon('next'),'button main',id)}`)
+ openSheet(chapter(x.ch)+' · '+labels[x.t],`<div class="preview"><div class="muted">${sources[id[0]]} · ${id}</div><h3>${escape(x.q)}</h3>${x.o.map((o,i)=>'<p>'+alpha[i]+'　'+escape(o)+'</p>').join('')}<details${sheetName==="about"?" open":""}><summary>查看答案与解析</summary>${explain(x,null)}</details></div>`,'inspect',`${action('togPreview',icon('mark')+(fav[id]?'已收藏':'收藏'),'button flat',id)}${action('single','单题练习'+icon('next'),'button main',id)}`)
 }
 function go(v,top=true){
  if(sheet.open)sheet.close();
@@ -164,7 +435,7 @@ function start(qs,name){
  if(!qs.length){toast('没有可练习的题目');return}
  let carry=()=>{
   if(['home','wrong','stars'].includes(view))back=view;
-  run={name,ids:ids(qs),pos:0,answers:{},pick:{},finished:false,reveal:{},back};write('.run',run);go('quiz')
+  run={uid:uid(),name,ids:ids(qs),pos:0,answers:{},pick:{},finished:false,reveal:{},back};write('.run',run);go('quiz')
  };
  if(run&&!run.finished&&(Object.keys(run.answers).length>0||Object.keys(run.pick).length>0)&&Object.keys(run.answers).length<run.ids.length){
   pending=carry;
@@ -179,9 +450,9 @@ function grade(a){
  if(run.answers[id])return;
  const ok=x.t===3?a==='Y':a===x.a;
  run.answers[id]={a,ok};delete run.pick[id];
- stat[id]={ok:+ok,n:(stat[id]?.n||0)+1,w:!ok,at:Date.now()};
+ stat[id]={ok:+ok,a,n:(stat[id]?.n||0)+1,w:!ok,at:Date.now()};
  write('.record',stat);saveRun();quiz();
- requestAnimationFrame(()=>{$('.explain')?.scrollIntoView({block:'nearest',behavior:'smooth'})})
+ seeAnswer()
 }
 function pick(i){
  const x=current(),id=x.id,l=alpha[i];
@@ -192,9 +463,26 @@ function pick(i){
  $('[data-do="submit"]').disabled=!run.pick[id].length
 }
 function explain(x,a){
- return `<div class="explain ${a&&!a.ok?'bad':''}" role="status"><div class="answerline">${a?`<strong>${icon(a.ok?'done':'close',20)}${x.t===3?(a.ok?'已掌握':'待巩固'):(a.ok?'回答正确':'回答错误')}</strong>`:''}<span>${x.t===3?'参考答案':'正确答案'}　<b>${escape(ansName(x,x.a))}</b></span>${a&&!a.ok&&x.t<3?'<span>你的答案　'+ansName(x,a.a)+'</span>':''}</div>
- <div class="analysis"><b>解析</b><p>${escape(x.e)}</p>${x.note?'<div class="notice">订正说明　'+escape(x.note)+'</div>':''}</div></div>`
+ const card=x.t===3,rows=x.why||[];
+ const tags=x.o.map((o,i)=>{
+  const l=alpha[i],yes=x.a.includes(l),picked=a?.a?.includes(l),miss=a&&yes&&!picked,err=picked&&!yes;
+  return `<li class="reason ${yes?'should':''}"><div class="reasonTop"><span class="optcode">${l}</span><b>${escape(o)}</b><small class="${err||miss?'warn':''}">${err?'误选':miss?'漏选':yes?'应选':'不选'}</small></div><p>${escape(rows[i]||x.e||'')}</p></li>`
+ }).join('');
+ const result=a?`<strong>${icon(a.ok?'done':'close',20)}${card?(a.ok?'已掌握':'待巩固'):(a.ok?'回答正确':'回答错误')}</strong>`:'';
+ const answer=card?'':`<span>正确答案　<b>${escape(ansName(x,x.a))}</b></span>${a&&!a.ok?'<span>你的答案　'+escape(ansName(x,a.a))+'</span>':''}`;
+ return `<div class="explain ${a&&!a.ok?'bad':''}"><div class="answerline" role="status">${result}${answer||'<b>参考答案</b>'}</div>
+ <div class="analysis">${card?'<p class="cardans">'+escape(x.a)+'</p><h4>要点拆解</h4><p>'+escape(x.e)+'</p>':'<h4>逐项解析</h4><ol class="reasons">'+tags+'</ol>'}
+ ${x.note?'<div class="notice">订正说明　'+escape(x.note)+'</div>':''}
+ <div class="knowledge"><h4>${icon('book',17)}涉及知识点</h4><p>${escape(x.fact||x.e)}</p>${x.page?'<small>教材对照 · 2023 年版第 '+escape(x.page)+' 页</small>':''}${x.link?'<a target="_blank" rel="noopener noreferrer" href="'+escape(x.link[1])+'">'+escape(x.link[0])+' ↗</a>':''}</div>
+ </div></div>`
 }
+function seeAnswer(){
+ requestAnimationFrame(()=>{
+  const el=$('.question .answerline');
+  if(el&&el.getBoundingClientRect().top>window.innerHeight*.55)el.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
+ })
+}
+
 function pad(){
  let a=Math.floor(run.pos/60)*60;if(setPage>=0)a=setPage*60;
  const n=run.ids.length;
@@ -257,6 +545,7 @@ document.addEventListener('click',e=>{
  case 'nav':listCh='all';listTerm='';pageLimit=35;go(v);break;
  case 'theme':{let d=document.documentElement.dataset.theme!=='dark';document.documentElement.dataset.theme=d?'dark':'light';write('.dark',d);header();break}
  case 'about':about();break;
+ case 'account':case 'reauth':case 'signin':case 'signup':case 'logout':case 'deleteUser':case 'refreshSync':case 'password':accountTask(task,btn);break;
  case 'resume':go('quiz');break;
  case 'random':start(shuffled(dedup(bank.filter(o=>o.t!==3))).slice(0,20),'随机刷题');break;
  case 'setup':setup();break;
@@ -275,13 +564,13 @@ document.addEventListener('click',e=>{
  case 'single':start([by.get(v)],'单题练习');break;
  case 'star':star(v);btn.classList.toggle('starred',!!fav[v]);btn.setAttribute('aria-label',fav[v]?'取消收藏':'收藏本题');btn.setAttribute('aria-pressed',String(!!fav[v]));break;
  case 'pick':pick(i);break;
- case 'reveal':run.reveal[current().id]=true;saveRun();quiz();$('.explain')?.scrollIntoView({block:'nearest'});break;
+ case 'reveal':run.reveal[current().id]=true;saveRun();quiz();seeAnswer();break;
  case 'rate':grade(v);break;
  case 'submit':if(run.pick[current().id])grade(run.pick[current().id]);break;
  case 'pad':showPad();break;
  case 'padprev':case 'padnext':setPage+=task==='padprev'?-1:1;if(sheet.open)showPad();else $('.pad').innerHTML=pad();break;
  case 'jump':jump(i);break;
- case 'leave':go(run.back||'home');break;
+ case 'leave':go(run.back||'home');if(user)syncSoon(5);break;
  case 'prev':jump(run.pos-1);break;
  case 'next':next();break;
  case 'firstBlank':run.finished=false;jump(run.ids.findIndex(id=>!run.answers[id]));break;
@@ -311,5 +600,5 @@ document.addEventListener('keydown',e=>{
  if(/^[1-6]$/.test(e.key))pick(+e.key-1);
  if(e.key==='Enter'&&!e.target.closest('button')){e.preventDefault();$('[data-do="submit"],[data-do="reveal"],[data-do="next"]')?.click()}
 });
-go('home');if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
+go('home');if(user)syncSoon(20);if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
 })();
