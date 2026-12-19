@@ -330,3 +330,16 @@ footer{line-height:2.4}
 .syncNet small{font-size:12px;color:var(--muted)}
 .syncNet .netHelp{align-items:center}
 #authError:not(:empty){scroll-margin-bottom:80px}
+.syncChip{font-size:12px;display:inline-flex;align-items:center;gap:6px;line-height:1.4;min-height:28px;border-radius:9px;padding:4px 9px;font-weight:550;background:var(--warm);color:var(--sun)}
+.syncChip:before{content:"";border-radius:100%;background:currentColor;width:6px;height:6px;flex:none}
+.syncChip[data-ready=yes]{background:var(--tint);color:var(--brand)}
+#authError.success:not(:empty){color:var(--brand)}
+.resume>span>span{overflow-wrap:anywhere;line-height:1.65}
+@media(max-width:730px){
+ .stats:has(.syncChip){row-gap:10px;padding-top:12px}
+ .stats:has(.syncChip)>.line{display:flex;grid-column:1/-1}
+ .stats:has(.syncChip) h2{display:block;font-size:14px}
+ .syncChip{font-size:12px;min-height:26px}
+}
+@media(max-width:350px){.resume>span>.ic{display:none}.resume{padding:10px}.resume small{font-size:11.5px}}
+#toast{width:max-content;max-width:calc(100vw - 36px);text-align:center;line-height:1.65}

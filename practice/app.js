@@ -47,6 +47,8 @@ function clean(v){
 }
 if(!user?.token||!user.doc||!user.base)user=null;
 else if(user.until*1000<=Date.now())user.expired=true;
+// Reopen at the last acknowledged position, including a position pinned by older versions.
+if(user){user.base=clean(user.base);if(!user.dirty)user.doc=clone(user.base)}
 let {stat,fav,run,choices}=clean(user?user.doc:guest());
 const snapshot=()=>({stat,fav,run,choices});
 function setDoc(d){stat=d.stat;fav=d.fav;run=d.run;choices=d.choices}
@@ -68,7 +70,7 @@ function combine(base,here,there){
    }
    return v
  }
- const stat=map(base.stat,here.stat,there.stat,(b,a,r)=>({...((r.at>a.at)?r:a),n:Math.max(r.n,a.n,r.n+a.n-(b?.n||0))}));
+ const stat=map(base.stat,here.stat,there.stat,(b,a,r)=>a.at===r.at&&a.a===r.a?{...r,n:Math.max(r.n,a.n)}:{...((r.at>a.at)?r:a),n:Math.max(r.n,a.n,r.n+a.n-(b?.n||0))});
  const fav=map(base.fav,here.fav,there.fav);
  const choices=eq(base.choices,here.choices)?there.choices:here.choices;
  const l=here.run,h=there.run,b=base.run;
@@ -78,7 +80,7 @@ function combine(base,here,there){
    for(const id in l.answers)if(h.answers[id]&&here.stat[id]?.at<there.stat[id]?.at)answers[id]=h.answers[id];
    const pick=map(b.pick,l.pick,h.pick);
    for(const k in answers)delete pick[k];
-   run={...l,pos:l.pos===b.pos?h.pos:l.pos,answers,pick,reveal:{...h.reveal,...l.reveal},finished:h.finished||l.finished}
+   run={...l,pos:l.pos===b.pos?h.pos:l.pos,answers,pick,reveal:{...h.reveal,...l.reveal},finished:l.finished===b.finished?h.finished:l.finished}
  }
  return {stat,fav,run,choices}
 }
@@ -92,21 +94,26 @@ function syncLabel(){
  return lastPull?'已同步':'正在连接'
 }
 function paintStatus(){
- for(const e of $$('[data-status]'))e.textContent=syncLabel();
+ const label=syncLabel();
+ for(const e of $$('[data-status]')){e.textContent=label;e.dataset.ready=label==='已同步'?'yes':'no'}
+ if(sheet.open&&sheetName==='account'){
+   const ns=$$('.syncStats b');
+   if(ns.length===3){ns[0].textContent=Object.keys(stat).length;ns[1].textContent=getMistakes().length;ns[2].textContent=getStars().length}
+ }
  for(const e of $$('.userBtn')){e.classList.toggle('wait',!!user&&(user.dirty||user.expired||!!cloud||!navigator.onLine));e.title=(user?user.username+' · ':'')+syncLabel()}
 }
 function syncSoon(ms=320){clearTimeout(delay);paintStatus();if(user&&!user.expired)delay=setTimeout(()=>synchronize(),ms)}
 function refreshView(){
- if(sheet.open)return;
- if(!run&&(view==='quiz'||view==='summary'))go('home',false);
+ if(!run&&(view==='quiz'||view==='summary')||view==='summary'&&!run?.finished){view='home';header();home()}
  else if(view==='home')home();
  else if(view==='quiz')quiz();
  else if(view==='summary')summary();
- else if(!$('#listquery')?.matches(':focus'))showList()
+ else if(!$('#listquery')?.matches(':focus'))showList();
+ if(sheet.open&&sheetName==='pad'&&run)showPad()
 }
 const errMsgs={uncertain:'账号操作的回复未收到，请重新登录确认。',invalid:'请检查用户名和密码的格式。',unavailable:'暂时连不上同步服务，请稍后重试。',expired:'登录已过期，请重新登录。',login:'用户名或密码不正确。',limit:'操作太频繁，请稍后再试。',taken:'用户名已被使用，请换一个或直接登录。',large:'当前进度数据过大，请联系维护者。'};
 const MOBILE_HOME='https://xisi-mobile-study.beigechess32.chatgpt.site';
-const originalSite='https://rubisco-bot.github.io/xisi-study/practice/?sync=2';
+const originalSite='https://rubisco-bot.github.io/xisi-study/practice/xisi.html?login=1';
 const mobileOrigin=location.origin===MOBILE_HOME||(['localhost','127.0.0.1'].includes(location.hostname)&&location.port==='7295');
 const relayEndpoint=(mobileOrigin?location.origin:MOBILE_HOME)+'/v1';
 const services=mobileOrigin?[relayEndpoint,API]:[API,relayEndpoint];
@@ -145,6 +152,7 @@ function chooseRoute(api){
  noticeNetwork(api===API?'账号服务已连接':mobileOrigin?'站内同步已连接':'备用同步已连接','ok')
 }
 function checkRoute(force=false){
+ if(!navigator.onLine){lastCheck=0;noticeNetwork('当前离线','fail');return Promise.resolve(false)}
  if(checking)return checking;
  if(!force&&Date.now()-lastCheck<60000){chooseRoute(preferred);return Promise.resolve(true)}
  const epoch=routeEpoch;
@@ -191,7 +199,7 @@ async function call(cmd,payload={},leaving=false){
    }
  }
 }
-const netPanel=()=>'<div class="syncNet"><div><span id="netNote" aria-live="polite">正在检测同步连接…</span>'+action('checkNet','检测连接','link')+'</div><div class="netHelp">'+(mobileOrigin?'<a class="link" href="'+originalSite+'" target="_blank" rel="noopener noreferrer">打开网页版 ↗</a>':'<a class="link" href="'+MOBILE_HOME+'/login" target="_blank" rel="noopener noreferrer">打开手机同步版 ↗</a>')+'<small>两个入口共用同一账号</small></div></div>';
+const netPanel=()=>'<div class="syncNet"><div><span id="netNote" aria-live="polite">正在检测同步连接…</span>'+action('checkNet','检测连接','link')+'</div><div class="netHelp">'+(mobileOrigin?'<a class="link" href="'+originalSite+'" target="_blank" rel="noopener noreferrer">打开网页版</a>':'<a class="link" href="'+MOBILE_HOME+'/login" target="_blank" rel="noopener noreferrer">打开手机同步版</a>')+'<small>两个入口共用同一账号</small></div></div>';
 
 function synchronize(leaving=false){
  const u=user;
@@ -206,14 +214,16 @@ function synchronize(leaving=false){
    lastPull=Date.now();
    if(x.state){
     const remote=clean(x.state);
-    let merged=u.dirty?combine(u.base,snapshot(),remote):clone(remote);
-    // Do not switch the exercise being read while another device changes its active set.
-    if(view==='quiz'&&run&&(!merged.run||merged.run.uid!==run.uid)&&!u.dirty){
-      cloud='其他设备有新进度';return false
-    }
-    if(view==='quiz'&&run&&merged.run?.uid===run.uid&&!dirty)merged.run.pos=run.pos;
+    const acknowledged=sent&&eq(clean(sent),remote);
+    const merged=u.dirty?combine(acknowledged?remote:u.base,snapshot(),remote):clone(remote);
+    const moved=view==='quiz'&&run&&merged.run&&(run.uid!==merged.run.uid||run.pos!==merged.run.pos);
     u.rev=x.rev;u.base=clone(remote);u.dirty=u.dirty&&!eq(merged,remote);
-    setDoc(merged);cacheDoc();refreshView()
+    if(moved&&sheet.open&&sheetName==='end')sheet.close();
+    setDoc(merged);cacheDoc();refreshView();
+    if(moved){
+      document.title='习思练习册 · '+run.name;
+      window.scrollTo(0,0);toast('已同步到第 '+(run.pos+1)+' 题')
+    }
    }else if(dirty){
     u.rev=x.rev;u.base=sent;u.dirty=!eq(snapshot(),sent);cacheDoc()
    }
@@ -233,15 +243,16 @@ function synchronize(leaving=false){
  flight=job;paintStatus();return job
 }
 window.addEventListener('online',()=>{lastCheck=0;if($('#netNote'))checkRoute(true);syncSoon(50)});
-window.addEventListener('offline',paintStatus);
-window.addEventListener('focus',()=>{if(user&&Date.now()-lastPull>2500)syncSoon(120)});
+window.addEventListener('offline',()=>{lastCheck=0;noticeNetwork('当前离线','fail');paintStatus()});
+window.addEventListener('focus',()=>{if(user&&Date.now()-lastPull>1500)syncSoon(120)});
+window.addEventListener('pageshow',e=>{if(user&&e.persisted)syncSoon(20)});
 document.addEventListener('visibilitychange',()=>{if(user&&document.hidden&&user.dirty)synchronize(true);else if(user&&!document.hidden)syncSoon(80)});
 window.addEventListener('pagehide',()=>{if(user?.dirty)synchronize(true)});
-setInterval(()=>{if(user&&!document.hidden&&Date.now()-lastPull>16000&&!(view==='quiz'&&!user.dirty&&cloud==='其他设备有新进度'))synchronize()},20000);
+setInterval(()=>{if(user&&!document.hidden&&Date.now()-lastPull>8500)synchronize()},10000);
 window.addEventListener('storage',e=>{
  if(e.key!==key+'.account')return;
  const next=localRead('.account',null);
- if(next?.token!==user?.token){user=next;cloud='';lastPull=0;setDoc(clean(user?.doc||guest()));go('home');toast('已切换到本浏览器当前账号');if(user)syncSoon(10);return}
+ if(next?.token!==user?.token){flight=null;user=next;cloud='';lastPull=0;setDoc(clean(user?.doc||guest()));go('home');toast('已切换到本浏览器当前账号');if(user)syncSoon(10);return}
  if(!user||!next||next.rev<user.rev||!next.doc)return;
  if(user.dirty){syncSoon(10);return}
  user=next;setDoc(clean(user.doc));refreshView();paintStatus()
@@ -271,26 +282,27 @@ async function derive(name,password){
  const b=await crypto.subtle.deriveBits({name:'PBKDF2',iterations:600000,hash:'SHA-256',salt:encode('xisi.v1.'+name.trim().normalize('NFKC').toLowerCase())},k,256);
  return [...new Uint8Array(b)].map(n=>n.toString(16).padStart(2,'0')).join('')
 }
-const onlineLink='<a href="https://rubisco-bot.github.io/xisi-study/practice/" target="_blank" rel="noopener noreferrer" class="link">打开网页版 ↗</a>';
+const onlineLink='<a href="'+originalSite+'" target="_blank" rel="noopener noreferrer" class="link">打开网页登录</a>';
 const localHint=netPanel();
 function account(){
  if(!user)return loginForm();
  const name=escape(user.username);
  openSheet('账号与同步',`<section class="who"><strong>${name}</strong><span data-status>${syncLabel()}</span></section>
- <p class="subhelp">登录同一账号后，答题记录、错题、收藏、组卷设置和最近一组练习会自动同步。换设备前请确认显示“已同步”。</p>
- <section class="syncStats"><div><b>${Object.keys(stat).length}</b>已练</div><div><b>${getMistakes().length}</b>错题</div><div><b>${getStars().length}</b>收藏</div></section>
+ <p class="subhelp">同一账号会自动同步答题记录、错题、收藏、组卷设置和当前题号。换设备前请确认显示“已同步”。另一台设备回到前台会自动更新，也可以点“立即同步”。</p>
+ <section class="syncStats" aria-live="polite"><div><b>${Object.keys(stat).length}</b>已练</div><div><b>${getMistakes().length}</b>错题</div><div><b>${getStars().length}</b>收藏</div></section>
  <div class="syncactions">${user.expired?action('reauth','重新登录','button main'):action('refreshSync','立即同步','button main')}${!user.expired?action('password','修改密码','button flat'):''}${action('logout','退出登录','button flat')}</div>
  <div id="authError" role="status"></div>${localHint}
  <p class="subhelp">本机游客数据独立保留。公共设备使用完毕后，请退出账号。</p>${user.expired?'':action('deleteUser','删除账号与云端记录','removeUser')}`,'account');checkRoute()
 }
 function loginForm(mode='signin'){
  const change=mode==='password',remove=mode==='delete',signup=mode==='signup',regular=signup||mode==='signin',locked=!!user;
+ const priorName=$('#username')?.value||'';
  const g=guest(),hasGuest=Object.keys(g.stat||{}).length||Object.keys(g.fav||{}).length||g.run;
  const password=(key,title,auto)=>`<label>${title}<input id="${key}" name="${key}" type="password" placeholder="8 至 128 位" minlength="8" maxlength="128" autocomplete="${auto}" required></label>`;
  const title=change?'修改密码':remove?'删除账号':locked?'重新登录':signup?'注册账号':'登录练习册';
  openSheet(title,`<form id="loginForm" data-mode="${mode}" class="authform" method="dialog">
  <p class="subhelp">${remove?'确认后将永久删除这个账号、跨设备练习记录和收藏。本机游客数据会保留。':change?'修改后，其他设备需要用新密码重新登录。':signup?'只需用户名和密码。请妥善记住密码，暂不支持找回。':'在手机和电脑上用同一账号登录，即可同步错题、收藏和答题进度。'}</p>
- <label>用户名<input id="username" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="2 至 28 位中文、字母、数字或 . _ -" required maxlength="56" value="${locked?escape(user.username):''}" ${locked?'readonly':''}></label>
+ <label>用户名<input id="username" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="2 至 28 位中文、字母、数字或 . _ -" required maxlength="56" value="${escape(locked?user.username:priorName)}" ${locked?'readonly':''}></label>
  ${password('password',change?'当前密码':remove?'输入密码以确认删除':'密码',signup?'new-password':'current-password')}
  ${change?password('newpass','新密码','new-password'):''}${signup||change?password('repeatpass','请再次输入'+(change?'新':'')+'密码','new-password'):''}
  ${regular&&!locked&&hasGuest?'<label class="merge"><input id="mergeGuest" type="checkbox"><span>合并本机游客进度（已练 '+Object.keys(g.stat).length+' 题）<small>同题保留较新结果，收藏合并，优先续练账号中的练习。</small></span></label>':''}
@@ -303,9 +315,9 @@ function loginForm(mode='signin'){
  if(matchMedia('(pointer:fine)').matches)(locked?$('#password'):$('#username')).focus()
 }
 let accountBusy=false;
-function authMsg(s){const el=$('#authError');if(el)el.textContent=s;else if(s)toast(s)}
+function authMsg(s){const el=$('#authError');if(el){el.textContent=s;el.classList.toggle('success',s==='已取得最新进度。')}else if(s)toast(s)}
 function leaveAccount(){
- clearTimeout(delay);user=null;cloud='';lastPull=0;localSave('.account',null);setDoc(clean(guest()));go('home')
+ clearTimeout(delay);flight=null;user=null;cloud='';lastPull=0;localSave('.account',null);setDoc(clean(guest()));go('home')
 }
 async function authSubmit(e){
  e.preventDefault();if(accountBusy)return;
@@ -336,7 +348,7 @@ async function authSubmit(e){
    if(!d.run||d.run.finished&&g.run&&!g.run.finished)d.run=g.run;
    if(!d.choices)d.choices=g.choices
   }
-  user={username:x.username,token:x.token,until:x.until,rev:x.rev,base,dirty:!eq(base,d)};
+  flight=null;user={username:x.username,token:x.token,until:x.until,rev:x.rev,base,dirty:!eq(base,d)};
   cloud='';lastPull=Date.now();setDoc(d);cacheDoc();go('home');
   toast(mode==='password'?'密码已更新':mode==='signup'?'注册成功，已登录':'已登录 '+user.username);
   if(user.dirty)syncSoon(25)
@@ -389,10 +401,10 @@ function home(){
  const count=bank.filter(done).length,correct=bank.filter(hit).length,percent=Math.round(count*100/bank.length),progress=run&&!run.finished;
  stage.innerHTML=`<div class="dashboard">
  <section class="hero">${landscape()}<div class="hero-text"><div class="eyebrow"><i></i> 专项练习 &nbsp; / &nbsp; 导论与十七章</div><h1>习思概论</h1><p>共 ${fmt(bank.length)} 道练习，逐项解析考点。</p><div class="actions">${action('random',icon('shuffle')+'随机刷题','button yellow')}${action('setup',icon('tune')+'自定义组卷','button glass')}</div></div></section>
- <section class="stats panel"><div class="line"><h2>学习进度</h2>${icon('chart',20)}</div><div class="fig">${ring(count?Math.round(correct*100/count):null)}<div><span>累计已练</span><strong>${fmt(count)} <small>/ ${fmt(bank.length)}</small></strong><div class="track"><i style="width:${percent}%"></i></div><span>完成 ${percent}%</span></div></div><div class="statlinks">${action('nav',icon('wrong',17)+'错题 <b>'+getMistakes().length+'</b>'+icon('right',15),'','wrong')}${action('nav',icon('mark',17)+'收藏 <b>'+getStars().length+'</b>'+icon('right',15),'','stars')}</div></section>
+ <section class="stats panel"><div class="line"><h2>学习进度</h2>${user?'<button class="syncChip" type="button" data-do="account" data-status data-ready="'+(syncLabel()==='已同步'?'yes':'no')+'">'+syncLabel()+'</button>':icon('chart',20)}</div><div class="fig">${ring(count?Math.round(correct*100/count):null)}<div><span>累计已练</span><strong>${fmt(count)} <small>/ ${fmt(bank.length)}</small></strong><div class="track"><i style="width:${percent}%"></i></div><span>完成 ${percent}%</span></div></div><div class="statlinks">${action('nav',icon('wrong',17)+'错题 <b>'+getMistakes().length+'</b>'+icon('right',15),'','wrong')}${action('nav',icon('mark',17)+'收藏 <b>'+getStars().length+'</b>'+icon('right',15),'','stars')}</div></section>
  </div>
  ${mem?'<p class="notice">浏览器未允许储存数据。关闭当前页面后，进度可能丢失。</p>':''}
- ${progress?`<div class="resume"><span>${icon('play',18)}<span>${escape(run.name)}　<small>已答 ${Object.keys(run.answers).length} / ${run.ids.length}</small></span></span>${action('resume','继续练习'+icon('next',16),'link')}</div>`:''}
+ ${progress?`<div class="resume"><span>${icon('play',18)}<span>${escape(run.name)}　<small>第 ${run.pos+1} 题 · 已答 ${Object.keys(run.answers).length} / ${run.ids.length}</small></span></span>${action('resume','继续练习'+icon('next',16),'link')}</div>`:''}
  <div class="chapTitle"><h2>章节练习 <small id="chCnt"></small></h2><div class="filter" id="filters"></div></div>
  <div id="chapters" class="chapters"></div>
  <footer>${exportLink()+"　·　"}<button class="statusLink" data-do="account" data-status>${syncLabel()}</button>　·　${action('about','题库说明','link')}</footer>`;chapterCards()
@@ -408,7 +420,7 @@ function chapterCards(){
  }).join('')
 }
 function exportLink(){
- return location.protocol==='file:'?onlineLink:'<a class="link" href="./xisi.html" download="习思刷题.html">下载单文件 HTML ↓</a>'
+ return location.protocol==='file:'?onlineLink:'<a class="link" href="./xisi.html" download="习思刷题.html">下载单文件 HTML</a>'
 }
 function about(){
  openSheet('题库说明',`<div class="bodycopy"><div class="exportbox">${exportLink()}</div><h3>每一道练习来自哪里</h3><p>依据往届资料按 2023 年版教材重分到导论和十七章。保留各份资料中的重复题，合计 ${fmt(bank.length)} 条练习记录。其中 2,970 道来自成套客观题，其余包括知识点对照、课件和简答卡。</p>
@@ -676,5 +688,5 @@ document.addEventListener('keydown',e=>{
  if(/^[1-6]$/.test(e.key))pick(+e.key-1);
  if(e.key==='Enter'&&!e.target.closest('button')){e.preventDefault();$('[data-do="submit"],[data-do="reveal"],[data-do="next"]')?.click()}
 });
-go('home');if(user)syncSoon(20);else if(mobileOrigin&&location.pathname.startsWith('/login'))account();if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
+go('home');if(user)syncSoon(20);else if((mobileOrigin&&location.pathname.startsWith('/login'))||new URLSearchParams(location.search).get('login')==='1')account();if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
 })();
