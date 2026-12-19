@@ -236,35 +236,7 @@ select,input:not([type=checkbox]),.searchbox{border:1px solid var(--line);height
 @media(max-width:380px){.stats{padding:14px 12px;gap:9px}.statlinks{padding-left:9px}.fig{gap:9px}.ring{width:57px}.hero-text{padding:22px 17px}.hero .button{font-size:13px;padding:0 11px}.buttons .button{padding:0 10px;font-size:13px}.buttons>.button .ic{display:none}.question{padding:14px}.quizbar>div{gap:9px}.bar .tools{gap:0}.brand{font-size:17px}.quizbar .ic{width:15px}.quizbar button{gap:4px}.filter button{padding:7px 10px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 
-.userBtn,.reasonTop,.who,.syncactions,.knowledge h4,.syncStats,.authform .merge{display:flex;align-items:center}
-.userBtn{position:relative;gap:5px;border-radius:11px;margin-left:7px;background:var(--tint);padding:0 13px;height:38px;color:var(--brand);font-size:14px;font-weight:650;flex:none}
-.userBtn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:6em}
-.userBtn i{position:absolute;right:-1px;top:-1px;width:11px;height:11px;border-radius:10px;background:#169368;border:2px solid var(--paper)}
-.userBtn.wait i{background:#e19b30}
-.statusLink{font-size:12px;color:var(--muted);text-decoration:underline;text-underline-offset:4px}
-.authform label{display:block;color:var(--text);font-weight:650;font-size:14px}
-.authform label+label{margin-top:14px}
-.authform input:not([type=checkbox]){display:block;width:100%;border:1px solid var(--line);background:var(--dim);color:var(--text);padding:12px 13px;border-radius:11px;margin-top:7px;font-size:16px;line-height:1.45;font-weight:400}
-.authform input:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
-.authform input[type=checkbox]{flex:none;width:18px;height:18px;accent-color:var(--brand);margin:3px 0}
-.authform .merge{gap:10px;align-items:flex-start;font-weight:550}
-.merge small{display:block;font-weight:400;line-height:1.6;color:var(--muted);margin-top:4px}
-.authform .button,.authform .link{display:flex;align-items:center;justify-content:center;width:100%;margin-top:18px}
-.authform .link{font-size:14px}
-.who{background:var(--tint);color:var(--brand);padding:14px 18px;gap:10px;border-radius:15px;justify-content:space-between}
-.who strong{font-size:20px;overflow-wrap:anywhere}
-.who span{flex:none;font-size:13px}
-.subhelp{font-size:14px;line-height:1.8;color:var(--muted);margin:15px 0}
-.subhelp:first-child{margin-top:0}
-.subhelp a{white-space:nowrap}
-.syncactions{flex-wrap:wrap;gap:8px}
-.syncactions button{flex:1;white-space:nowrap}
-.syncStats{margin:20px 0;justify-content:space-evenly}
-.syncStats div{display:grid;gap:3px;text-align:center;color:var(--muted);font-size:13px}
-.syncStats b{font-size:23px;color:var(--text)}
-.removeUser{font-size:13px;color:var(--err);padding:8px 0}
-.authform .danger{background:var(--err);color:var(--paper)}
-#authError:not(:empty){margin-top:14px;color:var(--err);font-size:14px;line-height:1.65}
+.reasonTop,.knowledge h4{display:flex;align-items:center}
 .question .explain,.preview .explain{padding:0;background:none;border:0;border-radius:0;margin-top:22px}
 .answerline{padding:13px 16px;border-radius:12px;scroll-margin-top:108px;background:var(--tint)}
 .bad .answerline{background:var(--red)}
@@ -287,12 +259,9 @@ select,input:not([type=checkbox]),.searchbox{border:1px solid var(--line);height
 .analysis .knowledge p{font-size:15px;line-height:1.85;margin:6px 0 0}
 .knowledge small{display:block;margin-top:8px;color:var(--muted)}
 @media(min-width:1021px) and (max-width:1150px){.bar{gap:32px}.bar nav{gap:21px}}
-@media(max-width:960px){.bar{gap:18px}.bar nav{gap:14px}.userBtn span{max-width:4em}.userBtn{margin-left:1px;padding:0 10px}}
+@media(max-width:960px){.bar{gap:18px}.bar nav{gap:14px}}
 @media(min-width:731px) and (max-width:830px){.bar .brand{font-size:18px}.bar nav{font-size:14px}.tools{gap:1px}}
 @media(max-width:730px){
- .userBtn{padding:0 10px;gap:4px;margin-left:3px;border-radius:10px;height:35px}
- .userBtn span{max-width:3.3em}
- .userBtn .ic{width:17px}
  .answerline{padding:12px 13px;scroll-margin-top:63px}
  .question .explain{margin-top:18px}
  .analysis .reason p,.analysis .knowledge p{font-size:14.5px}
@@ -302,12 +271,10 @@ select,input:not([type=checkbox]),.searchbox{border:1px solid var(--line);height
  .analysis .reason p{margin-left:33px}
  .reason{padding:13px 0}
  .knowledge{padding:13px 14px}
- .syncactions .button{padding:0 10px;font-size:14px}
  .question .buttons{position:sticky;bottom:0;z-index:3;background:var(--paper);padding:12px 0 max(10px,env(safe-area-inset-bottom));margin-bottom:-10px}
 }
 @media(max-width:350px){.tools [data-do=about]{display:none}}
-@media(max-width:380px){.userBtn{padding:0 8px}.userBtn span{max-width:2.75em}.syncactions .button{font-size:13px}}
-@media(max-width:335px){.userBtn .ic{display:none}.userBtn{margin-left:0}.bar .brand{font-size:16px}}
+@media(max-width:335px){.bar .brand{font-size:16px}}
 .errata{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 22px}
 .errata .tiny{min-height:35px;padding:7px 12px;background:var(--dim);color:var(--brand);border-radius:8px;font-weight:650}
 .exportbox{margin-bottom:15px;padding:13px 15px;border-radius:10px;background:var(--tint);font-size:14px}
@@ -316,30 +283,9 @@ select,input:not([type=checkbox]),.searchbox{border:1px solid var(--line);height
 .fallback{margin:50px auto;max-width:31rem;padding:24px;line-height:1.8}
 .fallback .button{text-decoration:none}
 footer{line-height:2.4}
-.statusLink{color:var(--muted)}
 .cardans{overflow-wrap:anywhere}
 #sheet .reasonTop b{font-size:14.5px}
-@media(max-width:480px){footer a,footer button{white-space:nowrap}.authform .subhelp{font-size:13px}}
-.syncNet{border-top:1px solid var(--line);padding-top:12px;margin-top:15px;font-size:13px;line-height:1.65}
-.syncNet>div{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap}
-.syncNet #netNote{display:inline-flex;align-items:center;gap:6px;color:var(--muted)}
-.syncNet #netNote:before{display:inline-block;content:"";width:7px;height:7px;border-radius:50%;background:var(--sun)}
-.syncNet #netNote[data-kind=ok]:before{background:#219870}
-.syncNet #netNote[data-kind=fail]:before{background:var(--err)}
-.syncNet .link{font-size:13px;padding:5px 0;text-decoration:none;min-height:32px}
-.syncNet small{font-size:12px;color:var(--muted)}
-.syncNet .netHelp{align-items:center}
-#authError:not(:empty){scroll-margin-bottom:80px}
-.syncChip{font-size:12px;display:inline-flex;align-items:center;gap:6px;line-height:1.4;min-height:28px;border-radius:9px;padding:4px 9px;font-weight:550;background:var(--warm);color:var(--sun)}
-.syncChip:before{content:"";border-radius:100%;background:currentColor;width:6px;height:6px;flex:none}
-.syncChip[data-ready=yes]{background:var(--tint);color:var(--brand)}
-#authError.success:not(:empty){color:var(--brand)}
+@media(max-width:480px){footer a,footer button{white-space:nowrap}}
 .resume>span>span{overflow-wrap:anywhere;line-height:1.65}
-@media(max-width:730px){
- .stats:has(.syncChip){row-gap:10px;padding-top:12px}
- .stats:has(.syncChip)>.line{display:flex;grid-column:1/-1}
- .stats:has(.syncChip) h2{display:block;font-size:14px}
- .syncChip{font-size:12px;min-height:26px}
-}
 @media(max-width:350px){.resume>span>.ic{display:none}.resume{padding:10px}.resume small{font-size:11.5px}}
 #toast{width:max-content;max-width:calc(100vw - 36px);text-align:center;line-height:1.65}
