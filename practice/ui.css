@@ -320,3 +320,13 @@ footer{line-height:2.4}
 .cardans{overflow-wrap:anywhere}
 #sheet .reasonTop b{font-size:14.5px}
 @media(max-width:480px){footer a,footer button{white-space:nowrap}.authform .subhelp{font-size:13px}}
+.syncNet{border-top:1px solid var(--line);padding-top:12px;margin-top:15px;font-size:13px;line-height:1.65}
+.syncNet>div{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap}
+.syncNet #netNote{display:inline-flex;align-items:center;gap:6px;color:var(--muted)}
+.syncNet #netNote:before{display:inline-block;content:"";width:7px;height:7px;border-radius:50%;background:var(--sun)}
+.syncNet #netNote[data-kind=ok]:before{background:#219870}
+.syncNet #netNote[data-kind=fail]:before{background:var(--err)}
+.syncNet .link{font-size:13px;padding:5px 0;text-decoration:none;min-height:32px}
+.syncNet small{font-size:12px;color:var(--muted)}
+.syncNet .netHelp{align-items:center}
+#authError:not(:empty){scroll-margin-bottom:80px}

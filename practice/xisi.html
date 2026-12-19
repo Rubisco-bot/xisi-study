@@ -331,6 +331,16 @@ footer{line-height:2.4}
 .cardans{overflow-wrap:anywhere}
 #sheet .reasonTop b{font-size:14.5px}
 @media(max-width:480px){footer a,footer button{white-space:nowrap}.authform .subhelp{font-size:13px}}
+.syncNet{border-top:1px solid var(--line);padding-top:12px;margin-top:15px;font-size:13px;line-height:1.65}
+.syncNet>div{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap}
+.syncNet #netNote{display:inline-flex;align-items:center;gap:6px;color:var(--muted)}
+.syncNet #netNote:before{display:inline-block;content:"";width:7px;height:7px;border-radius:50%;background:var(--sun)}
+.syncNet #netNote[data-kind=ok]:before{background:#219870}
+.syncNet #netNote[data-kind=fail]:before{background:var(--err)}
+.syncNet .link{font-size:13px;padding:5px 0;text-decoration:none;min-height:32px}
+.syncNet small{font-size:12px;color:var(--muted)}
+.syncNet .netHelp{align-items:center}
+#authError:not(:empty){scroll-margin-bottom:80px}
 </style>
 </head>
 <body><header id="head"></header><main id="stage"><article class="panel fallback"><h2>习思练习册</h2><p>正在载入题库。如果文件预览无法答题，请用系统浏览器打开，或直接进入网页版。</p><a class="button main" href="https://rubisco-bot.github.io/xisi-study/practice/">打开网页版</a></article></main><nav id="mobile" aria-label="主导航"></nav>
@@ -445,20 +455,95 @@ function refreshView(){
  else if(view==='summary')summary();
  else if(!$('#listquery')?.matches(':focus'))showList()
 }
-const errMsgs={invalid:'请检查用户名和密码的格式。',unavailable:'暂时连不上同步服务，请稍后重试。',expired:'登录已过期，请重新登录。',login:'用户名或密码不正确。',limit:'操作太频繁，请稍后再试。',taken:'用户名已被使用，请换一个或直接登录。',large:'当前进度数据过大，请联系维护者。'};
-async function call(cmd,payload={},leaving=false){
- const ctl=new AbortController(),id=setTimeout(()=>ctl.abort(),18000);
+const errMsgs={uncertain:'账号操作的回复未收到，请重新登录确认。',invalid:'请检查用户名和密码的格式。',unavailable:'暂时连不上同步服务，请稍后重试。',expired:'登录已过期，请重新登录。',login:'用户名或密码不正确。',limit:'操作太频繁，请稍后再试。',taken:'用户名已被使用，请换一个或直接登录。',large:'当前进度数据过大，请联系维护者。'};
+const MOBILE_HOME='https://xisi-mobile-study.beigechess32.chatgpt.site';
+const originalSite='https://rubisco-bot.github.io/xisi-study/practice/?sync=2';
+const mobileOrigin=location.origin===MOBILE_HOME||(['localhost','127.0.0.1'].includes(location.hostname)&&location.port==='7295');
+const relayEndpoint=(mobileOrigin?location.origin:MOBILE_HOME)+'/v1';
+const services=mobileOrigin?[relayEndpoint,API]:[API,relayEndpoint];
+let preferred=services[0],checking=null,lastCheck=0,diagnosis='',routeEpoch=0;
+function noticeNetwork(msg,kind=''){
+ diagnosis=msg;
+ const label=$('#netNote');
+ if(label){label.textContent=msg;label.dataset.kind=kind}
+}
+const routeError=()=>Object.assign(new Error(navigator.onLine?'两条同步线路均未收到有效回复。请打开下方备用入口，已有账号请直接登录。':'设备处于离线状态，联网后再试。'),{code:'network'});
+const badAnswer=e=>Object.assign(new Error(errMsgs[e]||errMsgs.unavailable),{code:e,received:true});
+async function postAPI(api,cmd,payload={},timeout=12500,leaving=false){
+ const ctl=new AbortController(),id=setTimeout(()=>ctl.abort(),timeout);
  try{
   const body=JSON.stringify({cmd,...payload});
-  const r=await fetch(API,{method:'POST',credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',headers:{'Content-Type':'text/plain;charset=UTF-8'},body,signal:ctl.signal,keepalive:leaving&&body.length<44000});
+  const r=await fetch(api,{method:'POST',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',cache:'no-store',headers:{'Content-Type':'text/plain;charset=UTF-8'},body,signal:ctl.signal,keepalive:leaving&&body.length<42000});
   const x=await r.json();
-  if(!r.ok||x.error)throw Object.assign(new Error(errMsgs[x.error]||errMsgs.unavailable),{code:x.error||'unavailable'});
+  if(!x||typeof x!=='object'||r.status>=500||x.error==='route')throw routeError();
+  if(x.error&&Object.prototype.hasOwnProperty.call(errMsgs,x.error))throw badAnswer(x.error);
+  if(!r.ok||x.error)throw routeError();
+  if(['signin','signup','password'].includes(cmd)&&(!/^[0-9a-f]{64}$/.test(x.token)||typeof x.username!=='string'||!Number.isInteger(x.rev)||!x.state))throw routeError();
+  if(['state','sync'].includes(cmd)&&!Number.isInteger(x.rev))throw routeError();
+  if(['delete','logout','check'].includes(cmd)&&x.ok!==true)throw routeError();
   return x
- }catch(e){
-  if(e.code&&typeof e.code==='string')throw e;
-  throw new Error(navigator.onLine?'无法连接同步服务，请检查网络或使用浏览器打开网页版。':'当前离线，请联网后再试。')
- }finally{clearTimeout(id)}
+ }catch(e){if(e.received)throw e;throw routeError()}
+ finally{clearTimeout(id)}
 }
+async function ping(api){
+ try{
+  if(api===API){await postAPI(api,'state',{},5200);return false}
+  const x=await postAPI(api,'check',{},6500);return x.ok===true
+ }catch(e){return api===API&&e.received&&e.code==='expired'}
+}
+function chooseRoute(api){
+ preferred=api;lastCheck=Date.now();routeEpoch++;
+ noticeNetwork(api===API?'账号服务已连接':mobileOrigin?'站内同步已连接':'备用同步已连接','ok')
+}
+function checkRoute(force=false){
+ if(checking)return checking;
+ if(!force&&Date.now()-lastCheck<60000){chooseRoute(preferred);return Promise.resolve(true)}
+ const epoch=routeEpoch;
+ noticeNetwork('正在检测同步连接…');
+ const test=async()=>{
+  const primary=preferred,secondary=services.find(s=>s!==primary);
+  // Both probes are free of credentials. Only one endpoint receives an account request at a time.
+  const first=ping(primary).then(ok=>ok?primary:null);
+  const remote=ping(secondary).then(ok=>ok?secondary:null);
+  let result=await Promise.race([first,new Promise(resolve=>setTimeout(()=>resolve(null),900))]);
+  if(!result)result=await Promise.race([first,remote]);
+  if(!result)result=(await Promise.all([first,remote])).find(Boolean);
+  if(routeEpoch!==epoch)return true;
+  if(result){chooseRoute(result);return true}
+  lastCheck=0;
+  noticeNetwork(navigator.onLine?'本机暂时无法连接同步服务':'当前离线','fail');return false
+ };
+ const job=test().finally(()=>{if(checking===job)checking=null});
+ checking=job;return job
+}
+async function call(cmd,payload={},leaving=false){
+ if(checking&&!leaving)await Promise.race([checking,new Promise(resolve=>setTimeout(resolve,800))]);
+ const first=preferred,second=services.find(s=>s!==first);
+ const request=async(api,op,body,timeout)=>{
+   try{const r=await postAPI(api,op,body,timeout,leaving);chooseRoute(api);return r}
+   catch(e){if(e.received){chooseRoute(api);throw e}throw routeError()}
+ };
+ try{return await request(first,cmd,payload,10000)}
+ catch(e){
+   if(e.received)throw e;
+   noticeNetwork('当前线路未响应，正在切换…');
+   try{
+    // A lost response may follow a committed registration or password update.
+    // Verify the result before retrying, never re-register an existing account.
+    if(cmd==='signup'||cmd==='password'){
+     try{return await request(second,'signin',{username:payload.username,proof:cmd==='password'?payload.next:payload.proof},12000)}
+     catch(check){if(check.code!=='login')throw check}
+    }
+    if(cmd==='delete')throw badAnswer('uncertain');
+    return await request(second,cmd,payload,14500)
+   }catch(next){
+    if(next.received)throw next;
+    lastCheck=0;noticeNetwork('同步服务暂不可达','fail');throw routeError()
+   }
+ }
+}
+const netPanel=()=>'<div class="syncNet"><div><span id="netNote" aria-live="polite">正在检测同步连接…</span>'+action('checkNet','检测连接','link')+'</div><div class="netHelp">'+(mobileOrigin?'<a class="link" href="'+originalSite+'" target="_blank" rel="noopener noreferrer">打开网页版 ↗</a>':'<a class="link" href="'+MOBILE_HOME+'/login" target="_blank" rel="noopener noreferrer">打开手机同步版 ↗</a>')+'<small>两个入口共用同一账号</small></div></div>';
+
 function synchronize(leaving=false){
  const u=user;
  if(!u||u.expired||!navigator.onLine){paintStatus();return Promise.resolve(false)}
@@ -498,7 +583,7 @@ function synchronize(leaving=false){
  });
  flight=job;paintStatus();return job
 }
-window.addEventListener('online',()=>syncSoon(50));
+window.addEventListener('online',()=>{lastCheck=0;if($('#netNote'))checkRoute(true);syncSoon(50)});
 window.addEventListener('offline',paintStatus);
 window.addEventListener('focus',()=>{if(user&&Date.now()-lastPull>2500)syncSoon(120)});
 document.addEventListener('visibilitychange',()=>{if(user&&document.hidden&&user.dirty)synchronize(true);else if(user&&!document.hidden)syncSoon(80)});
@@ -538,7 +623,7 @@ async function derive(name,password){
  return [...new Uint8Array(b)].map(n=>n.toString(16).padStart(2,'0')).join('')
 }
 const onlineLink='<a href="https://rubisco-bot.github.io/xisi-study/practice/" target="_blank" rel="noopener noreferrer" class="link">打开网页版 ↗</a>';
-const localHint=location.protocol==='file:'?'<p class="subhelp">若手机预览限制联网，请用浏览器打开。'+onlineLink+'</p>':'';
+const localHint=netPanel();
 function account(){
  if(!user)return loginForm();
  const name=escape(user.username);
@@ -547,7 +632,7 @@ function account(){
  <section class="syncStats"><div><b>${Object.keys(stat).length}</b>已练</div><div><b>${getMistakes().length}</b>错题</div><div><b>${getStars().length}</b>收藏</div></section>
  <div class="syncactions">${user.expired?action('reauth','重新登录','button main'):action('refreshSync','立即同步','button main')}${!user.expired?action('password','修改密码','button flat'):''}${action('logout','退出登录','button flat')}</div>
  <div id="authError" role="status"></div>${localHint}
- <p class="subhelp">本机游客数据独立保留。公共设备使用完毕后，请退出账号。</p>${user.expired?'':action('deleteUser','删除账号与云端记录','removeUser')}`,'account')
+ <p class="subhelp">本机游客数据独立保留。公共设备使用完毕后，请退出账号。</p>${user.expired?'':action('deleteUser','删除账号与云端记录','removeUser')}`,'account');checkRoute()
 }
 function loginForm(mode='signin'){
  const change=mode==='password',remove=mode==='delete',signup=mode==='signup',regular=signup||mode==='signin',locked=!!user;
@@ -555,7 +640,7 @@ function loginForm(mode='signin'){
  const password=(key,title,auto)=>`<label>${title}<input id="${key}" name="${key}" type="password" placeholder="8 至 128 位" minlength="8" maxlength="128" autocomplete="${auto}" required></label>`;
  const title=change?'修改密码':remove?'删除账号':locked?'重新登录':signup?'注册账号':'登录练习册';
  openSheet(title,`<form id="loginForm" data-mode="${mode}" class="authform" method="dialog">
- <p class="subhelp">${remove?'确认后将永久删除这个账号、跨设备练习记录和收藏。本机游客数据会保留。':change?'修改后，其他设备需要用新密码重新登录。':signup?'只需用户名和密码。请妥善记住密码，暂不支持找回。':'使用同一账号，在手机和电脑上接着练习。'}</p>
+ <p class="subhelp">${remove?'确认后将永久删除这个账号、跨设备练习记录和收藏。本机游客数据会保留。':change?'修改后，其他设备需要用新密码重新登录。':signup?'只需用户名和密码。请妥善记住密码，暂不支持找回。':'在手机和电脑上用同一账号登录，即可同步错题、收藏和答题进度。'}</p>
  <label>用户名<input id="username" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="2 至 28 位中文、字母、数字或 . _ -" required maxlength="56" value="${locked?escape(user.username):''}" ${locked?'readonly':''}></label>
  ${password('password',change?'当前密码':remove?'输入密码以确认删除':'密码',signup?'new-password':'current-password')}
  ${change?password('newpass','新密码','new-password'):''}${signup||change?password('repeatpass','请再次输入'+(change?'新':'')+'密码','new-password'):''}
@@ -565,7 +650,7 @@ function loginForm(mode='signin'){
  <button type="submit" class="button main${remove?' danger':''}">${signup?'注册并登录':change?'保存新密码':remove?'确认永久删除':'登录'}</button>
  ${regular&&!locked?action(signup?'signin':'signup',signup?'已有账号，返回登录':'还没有账号？注册新账号','link'):action('account','返回账号','link')}
  </form>${localHint}`,'auth');
- const form=$('#loginForm');form.addEventListener('submit',authSubmit);
+ const form=$('#loginForm');form.addEventListener('submit',authSubmit);checkRoute();
  if(matchMedia('(pointer:fine)').matches)(locked?$('#password'):$('#username')).focus()
 }
 let accountBusy=false;
@@ -606,12 +691,13 @@ async function authSubmit(e){
   cloud='';lastPull=Date.now();setDoc(d);cacheDoc();go('home');
   toast(mode==='password'?'密码已更新':mode==='signup'?'注册成功，已登录':'已登录 '+user.username);
   if(user.dirty)syncSoon(25)
- }catch(error){authMsg(error.message)}
+ }catch(error){authMsg(error.message);if(error.code==='network')$('#netNote')?.scrollIntoView({block:'nearest'})}
  finally{accountBusy=false;btn.disabled=false;btn.textContent=prev}
 }
 async function accountTask(name,btn){
  if(accountBusy)return;
  if(name==='account')return account();
+ if(name==='checkNet'){btn.disabled=true;authMsg('');const ok=await checkRoute(true);btn.disabled=false;if(!ok)authMsg('两条线路都不可达，请检查网络后打开另一入口。');else if(user)syncSoon(50);return}
  if(['signup','signin','password','deleteUser','reauth'].includes(name))return loginForm(name==='deleteUser'?'delete':name==='reauth'?'signin':name);
  if(!user)return;
  const old=user;accountBusy=true;btn.disabled=true;authMsg('');
@@ -886,7 +972,7 @@ document.addEventListener('click',e=>{
  case 'nav':listCh='all';listTerm='';pageLimit=35;go(v);break;
  case 'theme':{let d=document.documentElement.dataset.theme!=='dark';document.documentElement.dataset.theme=d?'dark':'light';write('.dark',d);header();break}
  case 'about':about();break;
- case 'account':case 'reauth':case 'signin':case 'signup':case 'logout':case 'deleteUser':case 'refreshSync':case 'password':accountTask(task,btn);break;
+ case 'checkNet':case 'account':case 'reauth':case 'signin':case 'signup':case 'logout':case 'deleteUser':case 'refreshSync':case 'password':accountTask(task,btn);break;
  case 'resume':go('quiz');break;
  case 'random':start(shuffled(dedup(bank.filter(o=>o.t!==3))).slice(0,20),'随机刷题');break;
  case 'setup':setup();break;
@@ -941,6 +1027,6 @@ document.addEventListener('keydown',e=>{
  if(/^[1-6]$/.test(e.key))pick(+e.key-1);
  if(e.key==='Enter'&&!e.target.closest('button')){e.preventDefault();$('[data-do="submit"],[data-do="reveal"],[data-do="next"]')?.click()}
 });
-go('home');if(user)syncSoon(20);
+go('home');if(user)syncSoon(20);else if(mobileOrigin&&location.pathname.startsWith('/login'))account();
 })();</script>
 </body></html>
